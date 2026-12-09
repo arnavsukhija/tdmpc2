@@ -1,0 +1,26 @@
+# Euler (ETH) SLURM launcher, extends submitit_slurm. Use with: -m hydra/launcher=euler
+# Normally invoked through scripts/euler_launch.sh, which also sets hydra.sweep.dir (under $SCRATCH)
+# and checks the env vars used below.
+defaults:
+  - submitit_slurm
+  - _self_
+
+name: tdmpc2-opt
+timeout_min: 1440          # 24 h
+nodes: 1
+tasks_per_node: 1
+cpus_per_task: 4
+mem_per_cpu: 6G            # Euler only allows per-core memory: 4 CPUs x 6G = 24 GB total
+gpus_per_node: null        # GPU requested via additional_parameters (type + count)
+additional_parameters:
+  gpus: nvidia_geforce_rtx_4090:1
+max_num_timeout: 0
+setup:
+  - module load eth_proxy
+  # Reuse the conda env active at submit time (sbatch exports the environment).
+  - eval "$("$CONDA_EXE" shell.bash hook)"
+  - conda activate "$CONDA_PREFIX"
+  - export MUJOCO_GL=egl
+  # submitit launches the job through srun inside the sbatch allocation; without overlap the step can
+  # hang with "step creation temporarily disabled ... Requested nodes are busy".
+  - export SLURM_OVERLAP=1

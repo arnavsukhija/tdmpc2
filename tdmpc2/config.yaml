@@ -64,11 +64,13 @@ dropout: 0.01
 simnorm_dim: 8
 
 # logging
-wandb_project: ???
-wandb_entity: ???
+wandb_project: optimistic-tdmpc2
+wandb_entity: arnavsukhija
 wandb_silent: false
 enable_wandb: true
 save_csv: true
+git_sha: unknown    # set by scripts/euler_launch.sh
+git_dirty: unknown  # set by scripts/euler_launch.sh
 
 # misc
 compile: true
