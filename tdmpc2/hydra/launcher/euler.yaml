@@ -13,7 +13,7 @@ cpus_per_task: 4
 mem_per_cpu: 6G            # Euler only allows per-core memory: 4 CPUs x 6G = 24 GB total
 gpus_per_node: null        # GPU requested via additional_parameters (type + count)
 additional_parameters:
-  gpus: nvidia_geforce_rtx_4090:1
+  gpus: rtx_4090:1
 max_num_timeout: 0
 setup:
   - module load eth_proxy
