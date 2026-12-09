@@ -17,6 +17,10 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SHA="$(git -C "$REPO" rev-parse HEAD)"
 if [ -n "$(git -C "$REPO" status --porcelain --untracked-files=no)" ]; then DIRTY=true; else DIRTY=false; fi
 
+# The job unpickles train() on the compute node via `python -m submitit...` from $SCRATCH, so the
+# training package dir (common/, envs/, trainer/) must be importable there. sbatch exports the env.
+export PYTHONPATH="$REPO/tdmpc2${PYTHONPATH:+:$PYTHONPATH}"
+
 mkdir -p "$SCRATCH/tdmpc2-opt"
 cd "$SCRATCH/tdmpc2-opt"
 
