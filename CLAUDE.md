@@ -17,8 +17,10 @@ flag for reward/value gradients into the encoder.
 - Single-task only. Do not touch multitask code paths.
 
 ## Workflow
-- Never commit to main. Branch feat/<name> off dev; merge to dev after tests pass;
-  dev -> main only when a milestone check passes (tag it).
+- Never commit to main directly. Branch feat/<name> off main; merge back by pull request
+  once its tests and checks pass, then delete the branch.
+- Use merge commits (no squash or rebase), so git SHAs logged in wandb stay reachable.
+- Tag main when a milestone check passes (e.g. m1-pass).
 - Run `pytest tests/` before every commit.
 - Smoke test locally on CPU: steps=5000, eval off.
 - Training happens on Euler via Hydra's submitit launcher (`-m hydra/launcher=euler`),
