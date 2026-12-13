@@ -19,9 +19,6 @@ from trainer.offline_trainer import OfflineTrainer
 from trainer.online_trainer import OnlineTrainer
 from common.logger import Logger
 
-torch.backends.cudnn.benchmark = True
-torch.set_float32_matmul_precision('high')
-
 
 @hydra.main(config_name='config', config_path='.')
 def train(cfg: dict):
@@ -43,6 +40,11 @@ def train(cfg: dict):
 		$ python train.py task=dog-run steps=7000000
 	```
 	"""
+	# Process-wide settings live here, not at module level: submitit pickles train() by value,
+	# so module-level statements of this file never run on the compute node.
+	warnings.filterwarnings('ignore')
+	torch.backends.cudnn.benchmark = True
+	torch.set_float32_matmul_precision('high')
 	assert torch.cuda.is_available()
 	assert cfg.steps > 0, 'Must train for at least 1 step.'
 	cfg = parse_cfg(cfg)
