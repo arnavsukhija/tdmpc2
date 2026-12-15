@@ -48,6 +48,9 @@ def train(cfg: dict):
 	from torch.backends import cudnn
 	cudnn.benchmark = True
 	torch.set_float32_matmul_precision('high')
+	print(colored('Runtime:', 'yellow', attrs=['bold']),
+		f"matmul_precision={torch.get_float32_matmul_precision()} cudnn.benchmark={cudnn.benchmark}",
+		' '.join(f"{k}={os.environ.get(k)}" for k in ('MUJOCO_GL', 'LAZY_LEGACY_OP', 'TORCHDYNAMO_INLINE_INBUILT_NN_MODULES', 'TORCH_LOGS')))
 	assert torch.cuda.is_available()
 	assert cfg.steps > 0, 'Must train for at least 1 step.'
 	cfg = parse_cfg(cfg)
