@@ -43,7 +43,10 @@ def train(cfg: dict):
 	# Process-wide settings live here, not at module level: submitit pickles train() by value,
 	# so module-level statements of this file never run on the compute node.
 	warnings.filterwarnings('ignore')
-	torch.backends.cudnn.benchmark = True
+	# Local import: `torch.backends.cudnn.benchmark = ...` written in this function makes cloudpickle
+	# try to pickle torch's cudnn module object, which fails.
+	from torch.backends import cudnn
+	cudnn.benchmark = True
 	torch.set_float32_matmul_precision('high')
 	assert torch.cuda.is_available()
 	assert cfg.steps > 0, 'Must train for at least 1 step.'
