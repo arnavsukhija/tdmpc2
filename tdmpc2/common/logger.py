@@ -164,6 +164,25 @@ class Logger:
 				artifact.add_file(fp)
 				self._wandb.log_artifact(artifact)
 
+	def save_checkpoint(self, agent, step):
+		"""
+		Save model weights to models/ckpt_<step>.pt and delete the previous checkpoint.
+		Written to a temporary file first, so a job killed mid-write leaves the old one intact.
+		Never raises: a failed checkpoint must not end the run.
+		"""
+		if not self._save_agent:
+			return
+		try:
+			tmp = self._model_dir / 'ckpt.tmp'
+			agent.save(tmp)
+			fp = self._model_dir / f'ckpt_{int(step)}.pt'
+			os.replace(tmp, fp)
+			for old in self._model_dir.glob('ckpt_*.pt'):
+				if old != fp:
+					old.unlink()
+		except Exception as e:
+			print(colored(f"Failed to save checkpoint: {e}", "red"))
+
 	def finish(self, agent=None):
 		try:
 			self.save_agent(agent)

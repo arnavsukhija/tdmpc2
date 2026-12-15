@@ -79,6 +79,10 @@ class OnlineTrainer(Trainer):
 			if self._step % self.cfg.eval_freq == 0:
 				eval_next = True
 
+			# Save a model checkpoint periodically (off by default)
+			if self.cfg.save_freq and self._step > 0 and self._step % self.cfg.save_freq == 0:
+				self.logger.save_checkpoint(self.agent, self._step)
+
 			# Reset environment
 			if done:
 				if eval_next:
