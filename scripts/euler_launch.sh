@@ -5,13 +5,17 @@
 # This blocks until every job has finished, so run it inside tmux. Ctrl-C stops only the
 # launcher; submitted jobs keep running (cancel them with scancel).
 #
-# Time limit: 24 h per job (hydra/launcher/euler.yaml). The model is saved only at the end, so a
-# job that hits the limit saves nothing. State-based cartpole took ~12 h for 300k steps.
+# Time limit: 24 h per job (hydra/launcher/euler.yaml). The final model is saved only at the end,
+# so a job that hits the limit saves no final.pt. This script therefore defaults to
+# save_freq=50000 (latest weights in <work_dir>/models/ckpt_<step>.pt); override with save_freq=N.
+# State-based cartpole took ~12 h for 300k steps.
 #
 # - cd's into $SCRATCH/tdmpc2-opt so parse_cfg's work_dir (<cwd>/logs/<task>/<seed>/<exp>)
 #   lands on scratch (no training code change needed).
 # - runs from a snapshot of the tracked files under $SCRATCH/tdmpc2-opt/code, so editing or
 #   checking out the repo while a job is queued does not change what the job runs.
+# - gives every job its own work_dir subfolder (run_id), so jobs with equal task/seed/exp_name,
+#   within one sweep or across launches, do not overwrite each other.
 # - records git SHA / dirty flag at SUBMIT time as config overrides, so wandb logs them.
 #   "dirty" = tracked files modified. Untracked files are ignored and not copied.
 set -euo pipefail
@@ -35,6 +39,11 @@ export PYTHONPATH="$SNAP/tdmpc2${PYTHONPATH:+:$PYTHONPATH}"
 
 cd "$SCRATCH/tdmpc2-opt"
 
+STAMP="$(date +%Y%m%dT%H%M%S)"  # the T keeps parse_cfg's arithmetic shortcut from reading it as a sum
+EXTRA=()
+case " $* " in *" save_freq="*) ;; *) EXTRA+=("save_freq=50000") ;; esac
+
 exec python "$SNAP/tdmpc2/train.py" -m hydra/launcher=euler \
   "hydra.sweep.dir=$SCRATCH/tdmpc2-opt/sweeps/\${now:%Y-%m-%d}/\${now:%H-%M-%S}" \
-  "git_sha='$SHA'" "git_dirty='$DIRTY'" "$@"
+  "git_sha='$SHA'" "git_dirty='$DIRTY'" "run_id='$STAMP-\${hydra:job.num}'" \
+  ${EXTRA[@]+"${EXTRA[@]}"} "$@"

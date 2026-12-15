@@ -28,7 +28,10 @@ flag for reward/value gradients into the encoder.
   train.py asserts CUDA.
 - Training happens on Euler, launched with `scripts/euler_launch.sh` (Hydra's submitit
   launcher), never on login nodes. work_dir, wandb dir and sweep dir live under $SCRATCH.
-- Give every config variant its own `exp_name`: runs with the same task, seed and exp_name
-  share a work_dir and overwrite each other.
+- `scripts/euler_launch.sh` gives every job its own work_dir subfolder (`run_id`), so jobs
+  never overwrite each other. Still give each config variant its own `exp_name`: it sets the
+  wandb group. Without the script, runs with equal task, seed and exp_name share a work_dir.
+- The 24 h job limit kills a run without saving `final.pt`; the script defaults to
+  `save_freq=50000` so the latest weights survive in `models/ckpt_<step>.pt`.
 - Every run logs to wandb (project optimistic-tdmpc2) with git SHA, dirty flag and config.
 - Keep diffs small; one feature per commit.
