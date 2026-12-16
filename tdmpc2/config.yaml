@@ -72,6 +72,8 @@ wandb_entity: arnavsukhija-eth-zurich
 wandb_silent: false
 enable_wandb: true
 save_csv: true
+coverage_every: 0   # cartpole state obs: every N env steps log bin coverage and sigma by visit count; 0 = off
+coverage_bins: 20   # bins per axis over (cart position, pole angle)
 git_sha: unknown    # set by scripts/euler_launch.sh
 git_dirty: unknown  # set by scripts/euler_launch.sh
 save_freq: 0        # steps between model checkpoints (keeps only the latest); 0 = off

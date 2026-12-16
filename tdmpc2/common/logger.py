@@ -240,6 +240,12 @@ class Logger:
 			print(colored(f'  {"metaworld":<22}\tR: {metaworld_reward:.01f}', 'yellow', attrs=['bold']))
 			print(colored(f'  {"metaworld":<22}\tS: {metaworld_success:.02f}', 'yellow', attrs=['bold']))
 
+	def log_coverage(self, d):
+		"""Coverage diagnostic (common/coverage.py): wandb only, the trainer writes coverage.csv."""
+		if self._wandb:
+			self._wandb.log({'coverage/' + k: v for k, v in d.items() if k != 'step'}, step=d['step'])
+		print(f" coverage at step {d['step']:,}: {d['coverage']:.1%} of bins")
+
 	def log(self, d, category="train"):
 		assert category in CAT_TO_COLOR.keys(), f"invalid category: {category}"
 		if self._wandb:

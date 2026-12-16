@@ -3,6 +3,7 @@ from time import time
 import numpy as np
 import torch
 from tensordict.tensordict import TensorDict
+from common.coverage import Coverage, measure_sigma0_keep_rng
 from trainer.base import Trainer
 
 
@@ -14,6 +15,7 @@ class OnlineTrainer(Trainer):
 		self._step = 0
 		self._ep_idx = 0
 		self._start_time = time()
+		self._coverage = Coverage(self.cfg) if self.cfg.coverage_every else None
 
 	def common_metrics(self):
 		"""Return a dictionary of current metrics."""
@@ -114,6 +116,8 @@ class OnlineTrainer(Trainer):
 				action = self.agent.act(obs, t0=len(self._tds)==1)
 			else:
 				action = self.env.rand_act()
+			if self._coverage:
+				self._coverage.add(obs, action)
 			obs, reward, done, info = self.env.step(action)
 			self._tds.append(self.to_td(obs, action, reward, info['terminated']))
 
@@ -134,11 +138,18 @@ class OnlineTrainer(Trainer):
 					sigma0 = self.agent.measure_sigma0(self.buffer)
 					print(f'sigma0 = {sigma0:.3e}')
 					train_metrics.update(sigma0=sigma0) # logged with the next train entry
+				elif self._step == self.cfg.seed_steps and self._coverage and self.cfg.ens_size > 1:
+					print(f'sigma0 = {measure_sigma0_keep_rng(self.agent, self.buffer):.3e}')
 				train_metrics.update(_train_metrics)
 				if self.cfg.lam != 0 and not getattr(self, '_sigma0_checked', False): # once: isfinite on a CUDA tensor syncs
 					self._sigma0_checked = True
 					if not torch.isfinite(self.agent.sigma0):
 						raise RuntimeError('lam != 0 but sigma0 was never measured (resumed from a checkpoint without sigma0?); the bonus would be silently 0')
+
+			if self._coverage and self._step > self.cfg.seed_steps and self._step % self.cfg.coverage_every == 0:
+				row = dict(step=self._step, **self._coverage.metrics(self.agent))
+				self._coverage.save_csv(row, self.cfg.work_dir / 'coverage.csv')
+				self.logger.log_coverage(row)
 
 			self._step += 1
 
