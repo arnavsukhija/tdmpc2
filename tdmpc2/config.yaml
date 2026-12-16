@@ -60,6 +60,7 @@ mlp_dim: 512
 latent_dim: 512
 task_dim: 96
 num_q: 5
+ens_size: 1 # number of latent dynamics heads; 1 = stock TD-MPC2
 dropout: 0.01
 simnorm_dim: 8
 

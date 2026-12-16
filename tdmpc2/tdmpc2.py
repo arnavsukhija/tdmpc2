@@ -271,8 +271,9 @@ class TDMPC2(torch.nn.Module):
 		zs[0] = z
 		consistency_loss = 0
 		for t, (_action, _next_z) in enumerate(zip(action.unbind(0), next_z.unbind(0))):
-			z = self.model.next(z, _action, task)
-			consistency_loss = consistency_loss + F.mse_loss(z, _next_z) * self.cfg.rho**t
+			z_all = self.model.next_all(z, _action, task) # [M, B, D], one forward pass
+			z = z_all.mean(0) # rollout continues on the ensemble mean
+			consistency_loss = consistency_loss + F.mse_loss(z_all, _next_z.expand_as(z_all)) * self.cfg.rho**t # mean of per-head MSEs
 			zs[t+1] = z
 
 		# Predictions
