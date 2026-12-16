@@ -85,6 +85,7 @@ compile_mode: reduce-overhead  # torch.compile mode; "default" = no CUDA graphs 
 save_video: true
 save_agent: true
 seed: 1
+seed_actions: false  # also seed the random actions of the seed phase; false = stock (unseeded)
 
 # convenience
 work_dir: ???

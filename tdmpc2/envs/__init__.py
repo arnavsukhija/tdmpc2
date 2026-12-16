@@ -73,6 +73,8 @@ def make_env(cfg):
 		if env is None:
 			raise ValueError(f'Failed to make environment "{cfg.task}": please verify that dependencies are installed and that the task exists.')
 		env = TensorWrapper(env)
+		if cfg.seed_actions: # set_seed does not reach gymnasium's own generator, used by rand_act()
+			env.action_space.seed(cfg.seed)
 	try: # Dict
 		cfg.obs_shape = {k: v.shape for k, v in env.observation_space.spaces.items()}
 	except: # Box
