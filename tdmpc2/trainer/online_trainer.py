@@ -74,6 +74,8 @@ class OnlineTrainer(Trainer):
 	def train(self):
 		"""Train a TD-MPC2 agent."""
 		train_metrics, done, eval_next = {}, True, False
+		import socket
+		print(f'host={socket.gethostname()} gpu={torch.cuda.get_device_name()} torch={torch.__version__} compile={self.cfg.compile} mode={self.cfg.get("compile_mode", "reduce-overhead")}')
 		while self._step <= self.cfg.steps:
 			# Evaluate agent periodically
 			if self._step % self.cfg.eval_freq == 0:
@@ -122,8 +124,12 @@ class OnlineTrainer(Trainer):
 					print('Pretraining agent on seed data...')
 				else:
 					num_updates = 1
-				for _ in range(num_updates):
+				t_upd = time()
+				for i in range(num_updates):
 					_train_metrics = self.agent.update(self.buffer)
+					if num_updates > 1 and (i + 1) % 250 == 0: # pretraining rate, to tell slow from stuck
+						torch.cuda.synchronize()
+						print(f'pretrain update {i + 1}/{num_updates}  {(time() - t_upd) / (i + 1) * 1e3:.0f} ms/update avg', flush=True)
 				if self._step == self.cfg.seed_steps and self.cfg.lam != 0: # gated: sampling consumes RNG
 					sigma0 = self.agent.measure_sigma0(self.buffer)
 					print(f'sigma0 = {sigma0:.3e}')

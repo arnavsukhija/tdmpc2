@@ -44,7 +44,7 @@ class TDMPC2(torch.nn.Module):
 		self.sigma0 = torch.nn.Buffer(torch.full((), float('inf'), device=self.device))
 		if cfg.compile:
 			print('Compiling update function with torch.compile...')
-			self._update = torch.compile(self._update, mode="reduce-overhead")
+			self._update = torch.compile(self._update, mode=cfg.get('compile_mode', 'reduce-overhead'))
 
 	@property
 	def plan(self):
@@ -52,7 +52,7 @@ class TDMPC2(torch.nn.Module):
 		if _plan_val is not None:
 			return _plan_val
 		if self.cfg.compile:
-			plan = torch.compile(self._plan, mode="reduce-overhead")
+			plan = torch.compile(self._plan, mode=self.cfg.get('compile_mode', 'reduce-overhead'))
 		else:
 			plan = self._plan
 		self._plan_val = plan

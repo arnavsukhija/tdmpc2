@@ -79,6 +79,7 @@ run_id: ''          # non-empty = extra work_dir subfolder, set per job by scrip
 
 # misc
 compile: true
+compile_mode: reduce-overhead  # torch.compile mode; "default" = no CUDA graphs (perf debugging)
 save_video: true
 save_agent: true
 seed: 1
