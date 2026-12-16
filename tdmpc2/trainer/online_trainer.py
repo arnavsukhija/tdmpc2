@@ -124,7 +124,15 @@ class OnlineTrainer(Trainer):
 					num_updates = 1
 				for _ in range(num_updates):
 					_train_metrics = self.agent.update(self.buffer)
+				if self._step == self.cfg.seed_steps and self.cfg.lam != 0: # gated: sampling consumes RNG
+					sigma0 = self.agent.measure_sigma0(self.buffer)
+					print(f'sigma0 = {sigma0:.3e}')
+					train_metrics.update(sigma0=sigma0) # logged with the next train entry
 				train_metrics.update(_train_metrics)
+				if self.cfg.lam != 0 and not getattr(self, '_sigma0_checked', False): # once: isfinite on a CUDA tensor syncs
+					self._sigma0_checked = True
+					if not torch.isfinite(self.agent.sigma0):
+						raise RuntimeError('lam != 0 but sigma0 was never measured (resumed from a checkpoint without sigma0?); the bonus would be silently 0')
 
 			self._step += 1
 

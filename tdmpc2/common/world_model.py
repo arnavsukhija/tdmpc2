@@ -124,6 +124,21 @@ class WorldModel(nn.Module):
 		z = torch.cat([z, a], dim=-1)
 		return self._dynamics(z)
 
+	@staticmethod
+	def ens_sigma(z_all):
+		"""
+		Epistemic uncertainty from per-head predictions z_all [M, ..., D]: the std of the heads around
+		their mean, sqrt(mean over heads and dims of (z_m - mean)^2). Returns [..., 1]; 0 for M=1.
+		Use under no_grad (sqrt has an infinite gradient at 0).
+		"""
+		dev = z_all - z_all.mean(0, keepdim=True)
+		return dev.pow(2).mean(dim=(0, -1)).sqrt().unsqueeze(-1)
+
+	@torch.no_grad()
+	def sigma(self, z, a, task):
+		"""Ensemble disagreement sigma(z, a), shape [..., 1]."""
+		return self.ens_sigma(self.next_all(z, a, task))
+
 	def next(self, z, a, task):
 		"""
 		Predicts the next latent state: the mean over the dynamics heads.

@@ -19,7 +19,8 @@ def make_cfg(**overrides):
 		lr=3e-4, enc_lr_scale=0.3, grad_clip_norm=20, tau=0.01, log_std_min=-10, log_std_max=2,
 		entropy_coef=1e-4, consistency_coef=20, reward_coef=0.1, value_coef=0.1, termination_coef=1,
 		discount_denom=5, discount_min=0.95, discount_max=0.995, episode_length=100, compile=False,
-		iterations=6,
+		iterations=6, lam=0.0, ens_size=1,
+		mpc=True, num_samples=64, num_elites=8, num_pi_trajs=4, min_std=0.05, max_std=2, temperature=0.5,
 	))
 	cfg.bin_size = (cfg.vmax - cfg.vmin) / (cfg.num_bins - 1)
 	return OmegaConf.merge(cfg, overrides)
@@ -48,6 +49,8 @@ def make_agent(cfg, seed=0):
 	agent.scale.value = nn.Buffer(torch.ones(1))
 	agent.scale._percentiles = nn.Buffer(torch.tensor([5., 95.]))
 	agent.discount = agent._get_discount(cfg.episode_length)
+	agent._prev_mean = nn.Buffer(torch.zeros(cfg.horizon, cfg.action_dim))
+	agent.sigma0 = nn.Buffer(torch.full((), float('inf')))
 	return agent
 
 

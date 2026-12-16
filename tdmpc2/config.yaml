@@ -60,7 +60,9 @@ mlp_dim: 512
 latent_dim: 512
 task_dim: 96
 num_q: 5
+lam: 0 # optimism: reward bonus lam * sigma / sigma0 (needs ens_size > 1); 0 = off
 ens_size: 1 # number of latent dynamics heads; 1 = stock TD-MPC2
+ens_diag: true # log sigma and sigma_rand for ens_size > 1 even with lam=0 (extra eager ensemble passes per update)
 dropout: 0.01
 simnorm_dim: 8
 

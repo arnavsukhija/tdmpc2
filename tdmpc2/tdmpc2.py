@@ -38,6 +38,10 @@ class TDMPC2(torch.nn.Module):
 		print('Episode length:', cfg.episode_length)
 		print('Discount factor:', self.discount)
 		self._prev_mean = torch.nn.Buffer(torch.zeros(self.cfg.horizon, self.cfg.action_dim, device=self.device))
+		assert self.cfg.lam == 0 or self.cfg.ens_size > 1, 'lam != 0 needs ens_size > 1 (sigma is 0 for one head)'
+		# Normalizer of the epistemic bonus, measured once after the seed-step pretraining (measure_sigma0).
+		# inf until then, so the bonus is exactly 0 during pretraining.
+		self.sigma0 = torch.nn.Buffer(torch.full((), float('inf'), device=self.device))
 		if cfg.compile:
 			print('Compiling update function with torch.compile...')
 			self._update = torch.compile(self._update, mode="reduce-overhead")
@@ -76,7 +80,7 @@ class TDMPC2(torch.nn.Module):
 		Args:
 			fp (str): Filepath to save state dict to.
 		"""
-		torch.save({"model": self.model.state_dict()}, fp)
+		torch.save({"model": self.model.state_dict(), "sigma0": self.sigma0}, fp)
 
 	def load(self, fp):
 		"""
@@ -89,6 +93,8 @@ class TDMPC2(torch.nn.Module):
 			state_dict = fp
 		else:
 			state_dict = torch.load(fp, map_location=torch.get_default_device(), weights_only=False)
+		if "sigma0" in state_dict: # bonus normalizer; absent in stock checkpoints
+			self.sigma0.copy_(state_dict["sigma0"])
 		state_dict = state_dict["model"] if "model" in state_dict else state_dict
 		state_dict = api_model_conversion(self.model.state_dict(), state_dict)
 		self.model.load_state_dict(state_dict)
@@ -120,13 +126,36 @@ class TDMPC2(torch.nn.Module):
 		return action[0].cpu()
 
 	@torch.no_grad()
-	def _estimate_value(self, z, actions, task):
-		"""Estimate value of a trajectory starting at latent state z and executing given actions."""
+	def measure_sigma0(self, buffer, num_batches=10):
+		"""
+		Measure the bonus normalizer sigma0 ONCE: mean sigma over replay batches with the current
+		ensemble, floored at 1e-8. Call right after the seed-step pretraining updates, never again.
+		"""
+		sigmas = []
+		for _ in range(num_batches):
+			obs, action, *_ = buffer.sample()
+			sigmas.append(self.model.sigma(self.model.encode(obs[:-1], None), action, None).mean())
+		sigma0 = torch.stack(sigmas).mean().clamp(min=1e-8)
+		self.sigma0.copy_(sigma0)
+		return sigma0.item()
+
+	@torch.no_grad()
+	def _estimate_value(self, z, actions, task, bonus=True):
+		"""Estimate value of a trajectory starting at latent state z and executing given actions.
+		bonus=False drops the per-step epistemic bonus (used in eval). Q and the policy prior were still trained
+		with the bonus, so eval stays optimistic through the terminal value; that keeps Q comparable across lam."""
+		use_bonus = self.cfg.lam != 0 and bonus # hoisted: OmegaConf lookups are slow in the horizon loop
 		G, discount = 0, 1
 		termination = torch.zeros(self.cfg.num_samples, 1, dtype=torch.float32, device=z.device)
 		for t in range(self.cfg.horizon):
 			reward = math.two_hot_inv(self.model.reward(z, actions[t], task), self.cfg)
-			z = self.model.next(z, actions[t], task)
+			if use_bonus:
+				# optimism: add the bonus at (z_t, a_t), before z is advanced; one ensemble forward for both
+				z_all = self.model.next_all(z, actions[t], task)
+				reward = reward + self.cfg.lam * self.model.ens_sigma(z_all) / self.sigma0
+				z = z_all.mean(0)
+			else:
+				z = self.model.next(z, actions[t], task)
 			G = G + discount * (1-termination) * reward
 			discount_update = self.discount[torch.tensor(task)] if self.cfg.multitask else self.discount
 			discount = discount * discount_update
@@ -181,7 +210,7 @@ class TDMPC2(torch.nn.Module):
 				actions = actions * self.model._action_masks[task]
 
 			# Compute elite actions
-			value = self._estimate_value(z, actions, task).nan_to_num(0)
+			value = self._estimate_value(z, actions, task, bonus=not eval_mode).nan_to_num(0)
 			elite_idxs = torch.topk(value.squeeze(1), self.cfg.num_elites, dim=0).indices
 			elite_value, elite_actions = value[elite_idxs], actions[:, elite_idxs]
 
@@ -256,11 +285,17 @@ class TDMPC2(torch.nn.Module):
 		discount = self.discount[task].unsqueeze(-1) if self.cfg.multitask else self.discount
 		return reward + discount * (1-terminated) * self.model.Q(next_z, action, task, return_type='min', target=True)
 
-	def _update(self, obs, action, reward, terminated, task=None):
+	def _update(self, obs, action, reward, terminated, task=None, sigma=None):
+		# sigma [H,B,1] (None unless lam != 0) is computed OUTSIDE this compiled function, in update_batch:
+		# ensemble calls under no_grad next to the grad ones multiplied dynamo recompiles and made updates ~10x slower.
 		# Compute targets
 		with torch.no_grad():
 			next_z = self.model.encode(obs[1:], task)
-			td_targets = self._td_target(next_z, reward, terminated, task)
+			td_reward = reward
+			if sigma is not None:
+				bonus = self.cfg.lam * sigma / self.sigma0
+				td_reward = reward + bonus # the reward head is still trained on the raw reward
+			td_targets = self._td_target(next_z, td_reward, terminated, task)
 
 		# Prepare for update
 		self.model.train()
@@ -329,6 +364,8 @@ class TDMPC2(torch.nn.Module):
 		if self.cfg.episodic:
 			info.update(math.termination_statistics(torch.sigmoid(termination_pred[-1]), terminated[-1]))
 		info.update(pi_info)
+		if sigma is not None:
+			info.update({"bonus": bonus.mean(), "bonus_max": bonus.max()})
 		return {k: v.detach().mean() if isinstance(v, torch.Tensor) else torch.tensor(v) \
 			for k, v in info.items()}
 
@@ -343,8 +380,24 @@ class TDMPC2(torch.nn.Module):
 			dict: Dictionary of training statistics.
 		"""
 		obs, action, reward, terminated, task = buffer.sample()
-		kwargs = {}
+		return self.update_batch(obs, action, reward, terminated, task)
+
+	def update_batch(self, obs, action, reward, terminated, task=None):
+		"""One update on a given batch. For ens_size > 1 the epistemic uncertainty is computed here, eagerly."""
+		kwargs, extra = {}, {}
 		if task is not None:
 			kwargs["task"] = task
+		if self.cfg.ens_size > 1 and (self.cfg.lam != 0 or self.cfg.get('ens_diag', True)):
+			# sigma is recomputed with the current ensemble at every update, never stored. Logged for any
+			# ens_size > 1 (also lam=0) to check that disagreement is higher off the data than on it.
+			with torch.no_grad():
+				z_buf = self.model.encode(obs[:-1], task)
+				sigma = self.model.sigma(z_buf, action, task)
+				sigma_rand = self.model.sigma(z_buf, torch.rand_like(action) * 2 - 1, task) # same states, random actions
+			extra = {"sigma": sigma.mean(), "sigma_rand": sigma_rand.mean()}
+			if self.cfg.lam != 0:
+				kwargs["sigma"] = sigma
 		torch.compiler.cudagraph_mark_step_begin()
-		return self._update(obs, action, reward, terminated, **kwargs)
+		info = self._update(obs, action, reward, terminated, **kwargs)
+		info.update(extra)
+		return info
