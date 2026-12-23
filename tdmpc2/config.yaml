@@ -61,6 +61,8 @@ latent_dim: 512
 task_dim: 96
 num_q: 5
 lam: 0 # optimism: reward bonus lam * sigma / sigma0 (needs ens_size > 1); 0 = off
+bonus_norm: sigma0 # bonus normalizer: sigma0 (measured once after seed pretraining) | peak (largest EMA of mean sigma) | std (running std)
+bonus_ema: 0.99 # EMA decay of the peak/std statistics (horizon 100 updates)
 ens_size: 1 # number of latent dynamics heads; 1 = stock TD-MPC2
 ens_diag: true # log sigma and sigma_rand for ens_size > 1 even with lam=0 (extra eager ensemble passes per update)
 dropout: 0.01

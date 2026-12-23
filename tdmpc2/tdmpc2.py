@@ -2,6 +2,7 @@ import torch
 import torch.nn.functional as F
 
 from common import math
+from common.bonus_norm import BonusNorm
 from common.scale import RunningScale
 from common.world_model import WorldModel
 from common.layers import api_model_conversion
@@ -39,9 +40,11 @@ class TDMPC2(torch.nn.Module):
 		print('Discount factor:', self.discount)
 		self._prev_mean = torch.nn.Buffer(torch.zeros(self.cfg.horizon, self.cfg.action_dim, device=self.device))
 		assert self.cfg.lam == 0 or self.cfg.ens_size > 1, 'lam != 0 needs ens_size > 1 (sigma is 0 for one head)'
-		# Normalizer of the epistemic bonus, measured once after the seed-step pretraining (measure_sigma0).
-		# inf until then, so the bonus is exactly 0 during pretraining.
+		# Normalizer of the epistemic bonus (the denominator in lam * sigma / sigma0). bonus_norm=sigma0: measured once
+		# after the seed-step pretraining (measure_sigma0). peak/std: follows a running statistic (BonusNorm).
+		# inf until measure_sigma0, so the bonus is exactly 0 during pretraining.
 		self.sigma0 = torch.nn.Buffer(torch.full((), float('inf'), device=self.device))
+		self.bonus_norm = BonusNorm(cfg, self.device) if cfg.get('bonus_norm', 'sigma0') != 'sigma0' else None
 		if cfg.compile:
 			print('Compiling update function with torch.compile...')
 			self._update = torch.compile(self._update, mode=cfg.get('compile_mode', 'reduce-overhead'))
@@ -80,7 +83,10 @@ class TDMPC2(torch.nn.Module):
 		Args:
 			fp (str): Filepath to save state dict to.
 		"""
-		torch.save({"model": self.model.state_dict(), "sigma0": self.sigma0}, fp)
+		state = {"model": self.model.state_dict(), "sigma0": self.sigma0}
+		if self.bonus_norm is not None:
+			state["bonus_norm"] = self.bonus_norm.state_dict()
+		torch.save(state, fp)
 
 	def load(self, fp):
 		"""
@@ -95,6 +101,9 @@ class TDMPC2(torch.nn.Module):
 			state_dict = torch.load(fp, map_location=torch.get_default_device(), weights_only=False)
 		if "sigma0" in state_dict: # bonus normalizer; absent in stock checkpoints
 			self.sigma0.copy_(state_dict["sigma0"])
+			if self.bonus_norm is not None and "bonus_norm" in state_dict:
+				self.bonus_norm.load_state_dict(state_dict["bonus_norm"])
+				self.bonus_norm.active = bool(torch.isfinite(self.sigma0))
 		state_dict = state_dict["model"] if "model" in state_dict else state_dict
 		state_dict = api_model_conversion(self.model.state_dict(), state_dict)
 		self.model.load_state_dict(state_dict)
@@ -131,6 +140,9 @@ class TDMPC2(torch.nn.Module):
 		Measure the bonus normalizer sigma0 ONCE: mean sigma over replay batches with the current
 		ensemble, floored at 1e-8. Call right after the seed-step pretraining updates, never again.
 		"""
+		if self.bonus_norm is not None: # peak/std: no sampling, the running statistic already exists
+			self.sigma0.copy_(self.bonus_norm.start())
+			return self.sigma0.item()
 		sigmas = []
 		for _ in range(num_batches):
 			obs, action, *_ = buffer.sample()
@@ -395,6 +407,11 @@ class TDMPC2(torch.nn.Module):
 				sigma = self.model.sigma(z_buf, action, task)
 				sigma_rand = self.model.sigma(z_buf, torch.rand_like(action) * 2 - 1, task) # same states, random actions
 			extra = {"sigma": sigma.mean(), "sigma_rand": sigma_rand.mean()}
+			if self.bonus_norm is not None:
+				self.bonus_norm.update(sigma) # before _update, so the bonus mean is <= lam under peak
+				if self.bonus_norm.active:
+					self.sigma0.copy_(self.bonus_norm.denominator())
+				extra.update(sigma_ema=self.bonus_norm.ema, sigma_peak=self.bonus_norm.peak)
 			if self.cfg.lam != 0:
 				kwargs["sigma"] = sigma
 		torch.compiler.cudagraph_mark_step_begin()

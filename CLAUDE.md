@@ -12,7 +12,10 @@ flag for reward/value gradients into the encoder.
   trained with MSE against the stop-grad next latent at every unroll step.
 - sigma is recomputed at every update with the current ensemble. Never store intrinsic
   reward in the replay buffer.
-- sigma0 is measured ONCE, right after the seed-step pretraining updates. Never a running mean.
+- Bonus normalizer (flag bonus_norm). Default `sigma0`: measured ONCE, right after the seed-step pretraining
+  updates, never a running mean. `peak`: largest EMA (bonus_ema=0.99) of the batch-mean sigma since the end of
+  pretraining, so it never decreases and the bonus can fall. `std`: running std of sigma. Bonus is always off
+  (sigma0=inf) during the seed-step pretraining.
 - Sign: the bonus is ADDED to reward (optimism). tests/test_sign.py must pass
   (to be written with the bonus).
 - Single-task only. Do not touch multitask code paths.

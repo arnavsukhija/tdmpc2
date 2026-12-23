@@ -4,6 +4,7 @@ from omegaconf import OmegaConf
 from torch import nn
 
 from common import math as tmath
+from common.bonus_norm import BonusNorm
 from common.scale import RunningScale
 from common.world_model import WorldModel
 from tdmpc2 import TDMPC2
@@ -51,6 +52,7 @@ def make_agent(cfg, seed=0):
 	agent.discount = agent._get_discount(cfg.episode_length)
 	agent._prev_mean = nn.Buffer(torch.zeros(cfg.horizon, cfg.action_dim))
 	agent.sigma0 = nn.Buffer(torch.full((), float('inf')))
+	agent.bonus_norm = BonusNorm(cfg) if cfg.get('bonus_norm', 'sigma0') != 'sigma0' else None
 	return agent
 
 
