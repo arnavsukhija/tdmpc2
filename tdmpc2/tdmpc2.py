@@ -408,10 +408,12 @@ class TDMPC2(torch.nn.Module):
 				sigma_rand = self.model.sigma(z_buf, torch.rand_like(action) * 2 - 1, task) # same states, random actions
 			extra = {"sigma": sigma.mean(), "sigma_rand": sigma_rand.mean()}
 			if self.bonus_norm is not None:
-				self.bonus_norm.update(sigma) # before _update, so the bonus mean is <= lam under peak
+				self.bonus_norm.update(sigma) # before _update, so under peak the batch-mean bonus is <= lam
 				if self.bonus_norm.active:
 					self.sigma0.copy_(self.bonus_norm.denominator())
-				extra.update(sigma_ema=self.bonus_norm.ema, sigma_peak=self.bonus_norm.peak)
+					# live denominator; sigma_rel near 0 under peak = bonus muted (converged, or stuck after a spike)
+					extra.update(sigma0=self.sigma0.clone(), sigma_rel=self.bonus_norm.ema / self.sigma0)
+				extra.update(sigma_ema=self.bonus_norm.ema.clone(), sigma_peak=self.bonus_norm.peak.clone())
 			if self.cfg.lam != 0:
 				kwargs["sigma"] = sigma
 		torch.compiler.cudagraph_mark_step_begin()

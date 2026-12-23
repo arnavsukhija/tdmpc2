@@ -34,6 +34,29 @@ def test_peak_is_monotone_and_starts_at_start():
 	assert n.denominator().item() == pytest.approx(max(seen))  # falls in sigma do not lower the denominator
 
 
+def test_peak_covers_a_jump_without_ratcheting():
+	n = _norm('peak')
+	n.update(torch.full((4,), 1.0))
+	n.start()
+	n.update(torch.full((4,), 100.0))  # the EMA only reaches ~2
+	assert n.denominator().item() == pytest.approx(100.0)
+	n.update(torch.full((4,), 1.0))
+	assert n.denominator().item() < 2.1  # one noisy batch does not mute the bonus
+
+
+def test_peak_halflife_recovers_from_spike():
+	def after_spike(**kw):
+		n = _norm('peak', bonus_ema=0.5, **kw)
+		n.update(torch.full((4,), 1.0))
+		n.start()
+		for x in [20.0] * 20 + [1.0] * 200:
+			n.update(torch.full((4,), x))
+		return n.denominator().item()
+	assert after_spike() == pytest.approx(20.0, rel=1e-3)
+	assert after_spike(bonus_peak_halflife=100) == pytest.approx(5.0, rel=0.05)  # two half-lives
+	assert after_spike(bonus_peak_halflife=10) == pytest.approx(1.0, rel=1e-3)  # never below the EMA
+
+
 def test_std_denominator_matches_sample_std():
 	n = _norm('std', bonus_ema=0.0)  # decay 0: the stats are those of the last batch
 	x = torch.randn(256).abs()
@@ -59,11 +82,16 @@ def test_bonus_off_until_started_then_follows_normalizer(mode):
 	agent = make_agent(cfg)
 	info = agent.update_batch(*batch)
 	assert info['bonus'].item() == 0 and torch.isinf(agent.sigma0)  # pretraining: bonus-free
-	assert 'sigma_ema' in info and 'sigma_peak' in info
+	assert 'sigma_ema' in info and 'sigma_peak' in info and 'sigma0' not in info
 	agent.measure_sigma0(None)  # no buffer needed for peak/std
 	info = agent.update_batch(*batch)
 	assert torch.isfinite(agent.sigma0)
 	assert agent.sigma0.item() == pytest.approx(agent.bonus_norm.denominator().item())
+	logged = info['sigma0'].item()
+	assert logged == agent.sigma0.item() and 'sigma_rel' in info
+	agent.sigma0.mul_(2)
+	assert info['sigma0'].item() == logged  # a copy, not the live buffer
+	agent.sigma0.div_(2)
 	obs, action, *_ = batch
 	with torch.no_grad():
 		sigma = agent.model.sigma(agent.model.encode(obs[:-1], None), action, None)

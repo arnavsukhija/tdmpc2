@@ -14,7 +14,8 @@ flag for reward/value gradients into the encoder.
   reward in the replay buffer.
 - Bonus normalizer (flag bonus_norm). Default `sigma0`: measured ONCE, right after the seed-step pretraining
   updates, never a running mean. `peak`: largest EMA (bonus_ema=0.99) of the batch-mean sigma since the end of
-  pretraining, so it never decreases and the bonus can fall. `std`: running std of sigma. Bonus is always off
+  pretraining, so the bonus can fall; it never decreases unless bonus_peak_halflife > 0, and the denominator is at least the
+  current batch mean. `std`: running std of sigma (ablation only: the bonus never fades). Bonus is always off
   (sigma0=inf) during the seed-step pretraining.
 - Sign: the bonus is ADDED to reward (optimism). tests/test_sign.py must pass
   (to be written with the bonus).
