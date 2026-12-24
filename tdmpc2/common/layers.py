@@ -164,10 +164,30 @@ def enc(cfg, out={}):
 	return nn.ModuleDict(out)
 
 
+def _dynamics_to_ensemble(target_state_dict, source_state_dict):
+	"""
+	Converts the single dynamics MLP of a stock checkpoint (_dynamics.0.weight) to an ensemble with one head
+	(_dynamics.params.0.weight, with a leading head dimension). Other checkpoints are returned unchanged.
+	"""
+	old, new = '_dynamics.', '_dynamics.params.'
+	if not any(k.startswith(old) and not k.startswith(new) for k in source_state_dict):
+		return source_state_dict
+	num_heads = target_state_dict[new + '__batch_size'][0]
+	if num_heads != 1:
+		raise ValueError(f'checkpoint has a single dynamics model, but ens_size={num_heads}; load it with ens_size=1')
+	state_dict = {(new + k[len(old):] if k.startswith(old) else k): (v.unsqueeze(0) if k.startswith(old) else v)
+		for k, v in source_state_dict.items()}
+	for key in ('__batch_size', '__device'):
+		state_dict[new + key] = target_state_dict[new + key]
+	return state_dict
+
+
 def api_model_conversion(target_state_dict, source_state_dict):
 	"""
 	Converts a checkpoint from our old API to the new torch.compile compatible API.
 	"""
+	source_state_dict = _dynamics_to_ensemble(target_state_dict, source_state_dict)
+
 	# check whether checkpoint is already in the new format
 	if "_detach_Qs_params.0.weight" in source_state_dict:
 		return source_state_dict
