@@ -157,6 +157,8 @@ class TDMPC2(torch.nn.Module):
 		bonus=False drops the per-step epistemic bonus (used in eval). Q and the policy prior were still trained
 		with the bonus, so eval stays optimistic through the terminal value; that keeps Q comparable across lam."""
 		use_bonus = self.cfg.lam != 0 and bonus # hoisted: OmegaConf lookups are slow in the horizon loop
+		# control: one permutation for the whole horizon, so the summed bonuses keep their values and only change owner
+		perm = torch.rand(self.cfg.num_samples, device=z.device).argsort() if use_bonus and self.cfg.get('bonus_shuffle', False) else None
 		G, discount = 0, 1
 		termination = torch.zeros(self.cfg.num_samples, 1, dtype=torch.float32, device=z.device)
 		for t in range(self.cfg.horizon):
@@ -164,7 +166,10 @@ class TDMPC2(torch.nn.Module):
 			if use_bonus:
 				# optimism: add the bonus at (z_t, a_t), before z is advanced; one ensemble forward for both
 				z_all = self.model.next_all(z, actions[t], task)
-				reward = reward + self.cfg.lam * self.model.ens_sigma(z_all) / self.sigma0
+				sigma = self.model.ens_sigma(z_all)
+				if perm is not None:
+					sigma = sigma[perm]
+				reward = reward + self.cfg.lam * sigma / self.sigma0
 				z = z_all.mean(0)
 			else:
 				z = self.model.next(z, actions[t], task)
@@ -415,6 +420,8 @@ class TDMPC2(torch.nn.Module):
 					extra.update(sigma0=self.sigma0.clone(), sigma_rel=self.bonus_norm.ema / self.sigma0)
 				extra.update(sigma_ema=self.bonus_norm.ema.clone(), sigma_peak=self.bonus_norm.peak.clone())
 			if self.cfg.lam != 0:
+				if self.cfg.get('bonus_shuffle', False): # only the bonus is shuffled; logs and bonus_norm use the real sigma
+					sigma = sigma[:, torch.randperm(sigma.shape[1], device=sigma.device)]
 				kwargs["sigma"] = sigma
 		torch.compiler.cudagraph_mark_step_begin()
 		info = self._update(obs, action, reward, terminated, **kwargs)
