@@ -2,7 +2,8 @@ import numpy as np
 import torch
 from helpers import make_agent, make_cfg
 
-from common.coverage import Coverage, measure_sigma0_keep_rng
+from common.coverage import Coverage, cartpole_state, measure_sigma0_keep_rng
+from envs import make_env
 
 
 def cartpole_cfg(**overrides):
@@ -70,3 +71,16 @@ def test_sigma0_measurement_restores_rng():
 	before = torch.get_rng_state()
 	assert measure_sigma0_keep_rng(agent, Buffer()) > 0
 	assert torch.equal(before, torch.get_rng_state()) and torch.isfinite(agent.sigma0)
+
+
+def test_simulator_state_equals_state_observation():
+	env = make_env(cartpole_cfg(seed_actions=False))
+	obs = env.reset()
+	for _ in range(20):
+		assert torch.equal(cartpole_state(env), obs)
+		obs, *_ = env.step(env.rand_act())
+
+
+def test_rgb_logs_visits_only():
+	m = filled(cartpole_cfg(obs='rgb')).metrics(None)
+	assert m['coverage'] == 2/16 and m['num_bins/1-9'] == 1 and not any('sigma' in k for k in m)

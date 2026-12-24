@@ -3,7 +3,7 @@ from time import time
 import numpy as np
 import torch
 from tensordict.tensordict import TensorDict
-from common.coverage import Coverage, measure_sigma0_keep_rng
+from common.coverage import Coverage, cartpole_state, measure_sigma0_keep_rng
 from trainer.base import Trainer
 
 
@@ -117,7 +117,7 @@ class OnlineTrainer(Trainer):
 			else:
 				action = self.env.rand_act()
 			if self._coverage:
-				self._coverage.add(obs, action)
+				self._coverage.add(obs if self.cfg.obs == 'state' else cartpole_state(self.env), action)
 			obs, reward, done, info = self.env.step(action)
 			self._tds.append(self.to_td(obs, action, reward, info['terminated']))
 
