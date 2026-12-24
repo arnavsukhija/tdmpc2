@@ -4,18 +4,20 @@ import torch.nn.functional as F
 
 from helpers import make_agent, make_batch, make_cfg
 
-# Recorded from the stock (pre-ensemble) TDMPC2._update on this exact cfg/seed/batch, two consecutive updates.
+# Recorded from main (stock TDMPC2._update) on this exact cfg/seed/batch, two consecutive updates, on CPU with the
+# versions pinned in docker/environment.yaml (torch 2.7.1, tensordict 0.8.3). Other versions give other numbers:
+# re-record from main before suspecting the model.
 STOCK = [
-	dict(consistency_loss=0.01951443, reward_loss=1.77597153, value_loss=1.77597153, total_loss=0.74548298, pi_loss=0.00137508),
-	dict(consistency_loss=0.01644733, reward_loss=1.76983893, value_loss=1.76991069, total_loss=0.68292153, pi_loss=0.00125362),
+	dict(consistency_loss=0.01597725, reward_loss=1.77597141, value_loss=1.77597141, total_loss=0.67473924, pi_loss=0.00110235),
+	dict(consistency_loss=0.01355241, reward_loss=1.76941168, value_loss=1.76999378, total_loss=0.62498879, pi_loss=0.00098391),
 ]
-STOCK_PARAMS = 107501
+STOCK_PARAMS = 50906
 
 
 def test_ens1_matches_stock():
 	cfg = make_cfg(ens_size=1)
 	agent, batch = make_agent(cfg), make_batch(cfg)
-	# total_params also counts the meta-device template that Ensemble keeps (as it already does for _Qs)
+	# some versions also count the meta-device template that Ensemble keeps (as for _Qs); 0 with the pinned ones
 	template = sum(p.numel() for p in agent.model._dynamics.module.parameters())
 	assert agent.model.total_params - template == STOCK_PARAMS
 	for ref in STOCK:
