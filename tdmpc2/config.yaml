@@ -60,6 +60,9 @@ mlp_dim: 512
 latent_dim: 512
 task_dim: 96
 num_q: 5
+lam: 0 # optimism: reward bonus lam * sigma / sigma0 (needs ens_size > 1); 0 = off
+ens_size: 1 # number of latent dynamics heads; 1 = stock TD-MPC2
+ens_diag: true # log sigma and sigma_rand for ens_size > 1 even with lam=0 (extra eager ensemble passes per update)
 dropout: 0.01
 simnorm_dim: 8
 
@@ -69,6 +72,8 @@ wandb_entity: arnavsukhija-eth-zurich
 wandb_silent: false
 enable_wandb: true
 save_csv: true
+coverage_every: 0   # cartpole state obs: every N env steps log bin coverage and sigma by visit count; 0 = off
+coverage_bins: 20   # bins per axis over (cart position, pole angle)
 git_sha: unknown    # set by scripts/euler_launch.sh
 git_dirty: unknown  # set by scripts/euler_launch.sh
 save_freq: 0        # steps between model checkpoints (keeps only the latest); 0 = off
@@ -76,9 +81,11 @@ run_id: ''          # non-empty = extra work_dir subfolder, set per job by scrip
 
 # misc
 compile: true
+compile_mode: reduce-overhead  # torch.compile mode; "default" = no CUDA graphs (perf debugging)
 save_video: true
 save_agent: true
 seed: 1
+seed_actions: false  # also seed the random actions of the seed phase; false = stock (unseeded)
 
 # convenience
 work_dir: ???
