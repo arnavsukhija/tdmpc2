@@ -78,6 +78,7 @@ enable_wandb: true
 save_csv: true
 coverage_every: 0   # cartpole: every N agent steps log bin coverage and (state obs only) sigma by visit count; 0 = off
 coverage_bins: 20   # bins per axis over (cart position, pole angle)
+heldout_diag: false # per finished episode, before training on it: one-step latent error, sigma and their rank correlation
 git_sha: unknown    # set by scripts/euler_launch.sh
 git_dirty: unknown  # set by scripts/euler_launch.sh
 save_freq: 0        # steps between model checkpoints (keeps only the latest); 0 = off

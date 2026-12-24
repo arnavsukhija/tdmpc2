@@ -4,6 +4,7 @@ import numpy as np
 import torch
 from tensordict.tensordict import TensorDict
 from common.coverage import Coverage, cartpole_state, measure_sigma0_keep_rng
+from common.heldout import heldout_metrics
 from trainer.base import Trainer
 
 
@@ -104,9 +105,12 @@ class OnlineTrainer(Trainer):
 						episode_success=info['success'],
 						episode_length=len(self._tds),
 						episode_terminated=info['terminated'])
+					episode = torch.cat(self._tds)
+					if self.cfg.heldout_diag and self._step > self.cfg.seed_steps: # before buffer.add: not trained on yet
+						train_metrics.update(heldout_metrics(self.agent, episode))
 					train_metrics.update(self.common_metrics())
 					self.logger.log(train_metrics, 'train')
-					self._ep_idx = self.buffer.add(torch.cat(self._tds))
+					self._ep_idx = self.buffer.add(episode)
 
 				obs = self.env.reset()
 				self._tds = [self.to_td(obs)]
