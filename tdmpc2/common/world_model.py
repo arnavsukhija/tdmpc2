@@ -17,6 +17,8 @@ class WorldModel(nn.Module):
 	def __init__(self, cfg):
 		super().__init__()
 		self.cfg = cfg
+		entropy_mode = cfg.get('entropy_mode', 'upstream')
+		assert entropy_mode in {'upstream', 'squashed'}, f'Unknown entropy_mode: {entropy_mode}'
 		if cfg.multitask:
 			self._task_emb = nn.Embedding(len(cfg.tasks), cfg.task_dim, max_norm=1)
 			self.register_buffer("_action_masks", torch.zeros(len(cfg.tasks), cfg.action_dim))
@@ -197,15 +199,21 @@ class WorldModel(nn.Module):
 
 		# Reparameterization trick
 		action = mean + eps * log_std.exp()
+		gaussian_log_prob = log_prob
 		mean, action, log_prob = math.squash(mean, action, log_prob)
 
-		entropy_scale = scaled_log_prob / (log_prob + 1e-8)
+		if self.cfg.get('entropy_mode', 'upstream') == 'squashed' and not self.cfg.multitask:
+			# log_prob - gaussian_log_prob is the tanh correction, which is not scaled by the action dimension
+			scaled_entropy = -(scaled_log_prob + (log_prob - gaussian_log_prob))
+		else:
+			entropy_scale = scaled_log_prob / (log_prob + 1e-8)
+			scaled_entropy = -log_prob * entropy_scale
 		info = TensorDict({
 			"mean": mean,
 			"log_std": log_std,
 			"action_prob": 1.,
 			"entropy": -log_prob,
-			"scaled_entropy": -log_prob * entropy_scale,
+			"scaled_entropy": scaled_entropy,
 		})
 		return action, info
 
