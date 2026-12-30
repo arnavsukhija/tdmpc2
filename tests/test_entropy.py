@@ -53,7 +53,7 @@ def test_squashed_gradient_matches_first_release(action_dim, monkeypatch):
 
 @pytest.mark.parametrize('action_dim', [1, 6])
 def test_upstream_loss_unchanged(action_dim):
-	cfg = make_cfg(action_dim=action_dim) # no entropy_mode: the default
+	cfg = make_cfg(action_dim=action_dim, entropy_mode='upstream')
 	agent = make_agent(cfg)
 	zs = random_latents(cfg, torch.Generator().manual_seed(1))
 	torch.manual_seed(7)
@@ -62,9 +62,9 @@ def test_upstream_loss_unchanged(action_dim):
 		assert info[k].item() == pytest.approx(v, rel=1e-5), k
 
 
-def test_config_default_is_upstream():
+def test_config_default_is_squashed():
 	path = Path(__file__).parent.parent / 'tdmpc2' / 'config.yaml'
-	assert OmegaConf.load(path).entropy_mode == 'upstream'
+	assert OmegaConf.load(path).entropy_mode == 'squashed'
 
 
 @pytest.mark.parametrize('mode', ['upstream', 'squashed'])

@@ -7,7 +7,9 @@ flag for reward/value gradients into the encoder.
 
 ## Invariants (never break)
 - Every change is behind a config flag. With ens_size=1, lam=0, sigreg_coef=0,
-  simnorm=true, latent_grad=value_aware the code must behave exactly like stock tdmpc2.
+  simnorm=true, latent_grad=value_aware, entropy_mode=upstream the code must behave exactly like stock tdmpc2.
+  The config default is entropy_mode=squashed (the first release's policy entropy); use it in every arm,
+  baselines included.
 - Rollouts (planning and the consistency unroll) use the ensemble MEAN. Each head is
   trained with MSE against the stop-grad next latent at every unroll step.
 - sigma is recomputed at every update with the current ensemble. Never store intrinsic
