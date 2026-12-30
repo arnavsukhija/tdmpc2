@@ -259,7 +259,8 @@ class Logger:
 			self._wandb.log(_d, step=d[xkey])
 		if category == "eval" and self._save_csv:
 			keys = ["step", "episode_reward"]
-			self._eval.append(np.array([d[keys[0]], d[keys[1]]]))
+			keys += [k for k in ("episode_task_reward", "episode_action_cost") if k in d] # only with action_cost > 0
+			self._eval.append(np.array([d[k] for k in keys]))
 			pd.DataFrame(np.array(self._eval)).to_csv(
 				self._log_dir / "eval.csv", header=keys, index=None
 			)

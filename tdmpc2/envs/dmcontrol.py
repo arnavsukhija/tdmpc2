@@ -25,9 +25,11 @@ def get_obs_shape(env):
 
 
 class DMControlWrapper:
-	def __init__(self, env, domain, action_cost=0.):
+	def __init__(self, env, domain, action_cost=0., action_cost_form='sq'):
 		self.env = env
 		self.action_cost = action_cost
+		assert action_cost_form in ('sq', 'l2'), f'action_cost_form must be sq or l2, got {action_cost_form!r}'
+		self.action_cost_form = action_cost_form
 		self.camera_id = 2 if domain == 'quadruped' else 0
 		obs_shape = get_obs_shape(env)
 		action_shape = env.action_spec().shape
@@ -59,9 +61,13 @@ class DMControlWrapper:
 			step = self.env.step(action)
 			reward += step.reward
 		info = defaultdict(float)
-		if self.action_cost: # quadratic action penalty per sim step (2 per env step); stock when 0
-			info['action_cost'] = 2 * self.action_cost * float(np.sum(np.square(action)))
-			reward -= info['action_cost']
+		if self.action_cost: # action penalty on the action in [-1, 1]; stock when 0
+			if self.action_cost_form == 'sq': # K*|a|^2 on each of the 2 sim steps
+				cost = 2 * self.action_cost * float(np.sum(np.square(action)))
+			else: # l2: K*||a|| once per agent step, outside the action repeat (multimex ActionCost)
+				cost = self.action_cost * float(np.linalg.norm(action))
+			info['action_cost'], info['task_reward'] = cost, reward
+			reward -= cost
 		return self._obs_to_array(step.observation), reward, False, info
 	
 	def render(self, width=384, height=384, camera_id=None):
@@ -109,7 +115,8 @@ def make_env(cfg):
 					 task_kwargs={'random': cfg.seed},
 					 visualize_reward=False)
 	env = action_scale.Wrapper(env, minimum=-1., maximum=1.)
-	env = DMControlWrapper(env, domain, action_cost=cfg.get('action_cost', 0.))
+	env = DMControlWrapper(env, domain, action_cost=cfg.get('action_cost', 0.),
+						   action_cost_form=cfg.get('action_cost_form', 'sq'))
 	if cfg.obs == 'rgb':
 		env = Pixels(env, cfg)
 	env = Timeout(env, max_episode_steps=500)

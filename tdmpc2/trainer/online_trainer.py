@@ -29,9 +29,9 @@ class OnlineTrainer(Trainer):
 
 	def eval(self):
 		"""Evaluate a TD-MPC2 agent."""
-		ep_rewards, ep_successes, ep_lengths, ep_costs = [], [], [], []
+		ep_rewards, ep_successes, ep_lengths, ep_costs, ep_task_rewards = [], [], [], [], []
 		for i in range(self.cfg.eval_episodes):
-			obs, done, ep_reward, t, ep_cost = self.env.reset(), False, 0, 0, 0.
+			obs, done, ep_reward, t, ep_cost, ep_task_reward = self.env.reset(), False, 0, 0, 0., 0.
 			if self.cfg.save_video:
 				self.logger.video.init(self.env, enabled=(i==0))
 			while not done:
@@ -39,7 +39,8 @@ class OnlineTrainer(Trainer):
 				action = self.agent.act(obs, t0=t==0, eval_mode=True)
 				obs, reward, done, info = self.env.step(action)
 				ep_reward += reward
-				ep_cost += info['action_cost'] # 0 unless action_cost > 0 (DMControl)
+				ep_cost += info['action_cost'] # both 0 unless action_cost > 0 (DMControl)
+				ep_task_reward += info['task_reward']
 				t += 1
 				if self.cfg.save_video:
 					self.logger.video.record(self.env)
@@ -47,13 +48,15 @@ class OnlineTrainer(Trainer):
 			ep_successes.append(info['success'])
 			ep_lengths.append(t)
 			ep_costs.append(ep_cost)
+			ep_task_rewards.append(ep_task_reward)
 			if self.cfg.save_video:
 				self.logger.video.save(self._step)
 		return dict(
 			episode_reward=np.nanmean(ep_rewards),
 			episode_success=np.nanmean(ep_successes),
 			episode_length= np.nanmean(ep_lengths),
-			**(dict(episode_action_cost=np.nanmean(ep_costs)) if self.cfg.get('action_cost', 0) else {}),
+			**(dict(episode_action_cost=np.nanmean(ep_costs), episode_task_reward=np.nanmean(ep_task_rewards))
+				if self.cfg.get('action_cost', 0) else {}),
 		)
 
 	def to_td(self, obs, action=None, reward=None, terminated=None):
@@ -79,6 +82,7 @@ class OnlineTrainer(Trainer):
 	def train(self):
 		"""Train a TD-MPC2 agent."""
 		train_metrics, done, eval_next = {}, True, False
+		ep_cost, ep_task_reward, first_reward_step = 0., 0., None # logged only if action_cost > 0
 		import socket
 		print(f'host={socket.gethostname()} gpu={torch.cuda.get_device_name()} torch={torch.__version__} compile={self.cfg.compile} mode={self.cfg.get("compile_mode", "reduce-overhead")}')
 		while self._step <= self.cfg.steps:
@@ -107,12 +111,17 @@ class OnlineTrainer(Trainer):
 						episode_success=info['success'],
 						episode_length=len(self._tds),
 						episode_terminated=info['terminated'])
+					if self.cfg.get('action_cost', 0): # episode_reward above is net of the cost
+						train_metrics.update(episode_action_cost=ep_cost, episode_task_reward=ep_task_reward)
+						if first_reward_step is not None:
+							train_metrics.update(first_reward_step=first_reward_step)
 					train_metrics.update(self.common_metrics())
 					self.logger.log(train_metrics, 'train')
 					self._ep_idx = self.buffer.add(torch.cat(self._tds))
 
 				obs = self.env.reset()
 				self._tds = [self.to_td(obs)]
+				ep_cost, ep_task_reward = 0., 0.
 
 			# Collect experience
 			if self._step > self.cfg.seed_steps:
@@ -122,6 +131,10 @@ class OnlineTrainer(Trainer):
 			if self._coverage:
 				self._coverage.add(obs, action)
 			obs, reward, done, info = self.env.step(action)
+			ep_cost += info['action_cost']
+			ep_task_reward += info['task_reward']
+			if first_reward_step is None and info['task_reward'] > 0:
+				first_reward_step = self._step
 			self._tds.append(self.to_td(obs, action, reward, info['terminated']))
 
 			# Update agent

@@ -90,7 +90,8 @@ compile_mode: reduce-overhead  # torch.compile mode; "default" = no CUDA graphs 
 save_video: true
 save_agent: true
 seed: 1
-action_cost: 0  # DMControl: reward -= action_cost * |a|^2 per sim step; eval also logs episode_action_cost; 0 = stock
+action_cost: 0  # DMControl: coefficient K of the action penalty subtracted from the reward; 0 = stock. K > 0 also logs episode_task_reward and episode_action_cost
+action_cost_form: sq  # sq = 2*K*|a|^2 per agent step (K*|a|^2 per sim step) | l2 = K*||a|| once per agent step (multimex ActionCost)
 seed_actions: false  # also seed the random actions of the seed phase; false = stock (unseeded)
 
 # convenience
