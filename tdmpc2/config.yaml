@@ -45,6 +45,8 @@ temperature: 0.5
 log_std_min: -10
 log_std_max: 2
 entropy_coef: 1e-4
+entropy_mode: squashed  # squashed = entropy after the tanh correction, as in the first release | upstream = current upstream code (before it); multitask always uses upstream
+# squashed still saturates for action_dim >= 3 when Q is flat (the first release scales only the Gaussian term by action_dim)
 
 # critic
 num_bins: 101
