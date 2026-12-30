@@ -45,6 +45,8 @@ temperature: 0.5
 log_std_min: -10
 log_std_max: 2
 entropy_coef: 1e-4
+entropy_mode: upstream  # upstream = stock (entropy before the tanh correction) | squashed (after it, as in the first release); single-task only
+# squashed still saturates for action_dim >= 3 when Q is flat (the first release scales only the Gaussian term by action_dim)
 
 # critic
 num_bins: 101
