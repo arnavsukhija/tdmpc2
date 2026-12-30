@@ -25,8 +25,9 @@ def get_obs_shape(env):
 
 
 class DMControlWrapper:
-	def __init__(self, env, domain):
+	def __init__(self, env, domain, action_cost=0.):
 		self.env = env
+		self.action_cost = action_cost
 		self.camera_id = 2 if domain == 'quadruped' else 0
 		obs_shape = get_obs_shape(env)
 		action_shape = env.action_spec().shape
@@ -57,7 +58,11 @@ class DMControlWrapper:
 		for _ in range(2):
 			step = self.env.step(action)
 			reward += step.reward
-		return self._obs_to_array(step.observation), reward, False, defaultdict(float)
+		info = defaultdict(float)
+		if self.action_cost: # quadratic action penalty per sim step (2 per env step); stock when 0
+			info['action_cost'] = 2 * self.action_cost * float(np.sum(np.square(action)))
+			reward -= info['action_cost']
+		return self._obs_to_array(step.observation), reward, False, info
 	
 	def render(self, width=384, height=384, camera_id=None):
 		return self.env.physics.render(height, width, camera_id or self.camera_id)
@@ -104,7 +109,7 @@ def make_env(cfg):
 					 task_kwargs={'random': cfg.seed},
 					 visualize_reward=False)
 	env = action_scale.Wrapper(env, minimum=-1., maximum=1.)
-	env = DMControlWrapper(env, domain)
+	env = DMControlWrapper(env, domain, action_cost=cfg.get('action_cost', 0.))
 	if cfg.obs == 'rgb':
 		env = Pixels(env, cfg)
 	env = Timeout(env, max_episode_steps=500)

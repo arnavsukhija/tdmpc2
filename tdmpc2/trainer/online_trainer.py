@@ -29,9 +29,9 @@ class OnlineTrainer(Trainer):
 
 	def eval(self):
 		"""Evaluate a TD-MPC2 agent."""
-		ep_rewards, ep_successes, ep_lengths = [], [], []
+		ep_rewards, ep_successes, ep_lengths, ep_costs = [], [], [], []
 		for i in range(self.cfg.eval_episodes):
-			obs, done, ep_reward, t = self.env.reset(), False, 0, 0
+			obs, done, ep_reward, t, ep_cost = self.env.reset(), False, 0, 0, 0.
 			if self.cfg.save_video:
 				self.logger.video.init(self.env, enabled=(i==0))
 			while not done:
@@ -39,18 +39,21 @@ class OnlineTrainer(Trainer):
 				action = self.agent.act(obs, t0=t==0, eval_mode=True)
 				obs, reward, done, info = self.env.step(action)
 				ep_reward += reward
+				ep_cost += info['action_cost'] # 0 unless action_cost > 0 (DMControl)
 				t += 1
 				if self.cfg.save_video:
 					self.logger.video.record(self.env)
 			ep_rewards.append(ep_reward)
 			ep_successes.append(info['success'])
 			ep_lengths.append(t)
+			ep_costs.append(ep_cost)
 			if self.cfg.save_video:
 				self.logger.video.save(self._step)
 		return dict(
 			episode_reward=np.nanmean(ep_rewards),
 			episode_success=np.nanmean(ep_successes),
 			episode_length= np.nanmean(ep_lengths),
+			**(dict(episode_action_cost=np.nanmean(ep_costs)) if self.cfg.get('action_cost', 0) else {}),
 		)
 
 	def to_td(self, obs, action=None, reward=None, terminated=None):
