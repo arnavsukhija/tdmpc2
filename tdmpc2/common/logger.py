@@ -114,6 +114,7 @@ class Logger:
 		self._group = cfg_to_group(cfg)
 		self._seed = cfg.seed
 		self._eval = []
+		self._latent = []
 		print_run(cfg)
 		self.project = cfg.get("wandb_project", "none")
 		self.entity = cfg.get("wandb_entity", "none")
@@ -245,6 +246,14 @@ class Logger:
 		if self._wandb:
 			self._wandb.log({'coverage/' + k: v for k, v in d.items() if k != 'step'}, step=d['step'])
 		print(f" coverage at step {d['step']:,}: {d['coverage']:.1%} of bins")
+
+	def log_latent(self, d):
+		"""Latent diagnostic (common/latent.py): wandb and latent.csv."""
+		if self._wandb:
+			self._wandb.log({'latent/' + k: v for k, v in d.items() if k != 'step'}, step=d['step'])
+		if self._save_csv:
+			self._latent.append(d)
+			pd.DataFrame(self._latent).to_csv(self._log_dir / 'latent.csv', index=None)
 
 	def log(self, d, category="train"):
 		assert category in CAT_TO_COLOR.keys(), f"invalid category: {category}"

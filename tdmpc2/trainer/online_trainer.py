@@ -5,6 +5,7 @@ import torch
 from tensordict.tensordict import TensorDict
 from common.coverage import Coverage, cartpole_state, measure_sigma0_keep_rng
 from common.heldout import heldout_metrics
+from common.latent import latent_metrics
 from trainer.base import Trainer
 
 
@@ -154,6 +155,9 @@ class OnlineTrainer(Trainer):
 				row = dict(step=self._step, **self._coverage.metrics(self.agent))
 				self._coverage.save_csv(row, self.cfg.work_dir / 'coverage.csv')
 				self.logger.log_coverage(row)
+
+			if self.cfg.latent_diag_every and self._step >= self.cfg.seed_steps and self._step % self.cfg.latent_diag_every == 0:
+				self.logger.log_latent(dict(step=self._step, **latent_metrics(self.agent, self.buffer)))
 
 			self._step += 1
 
