@@ -170,15 +170,17 @@ def _dynamics_to_ensemble(target_state_dict, source_state_dict):
 	(_dynamics.params.0.weight, with a leading head dimension). Other checkpoints are returned unchanged.
 	"""
 	old, new = '_dynamics.', '_dynamics.params.'
-	if not any(k.startswith(old) and not k.startswith(new) for k in source_state_dict):
+	if old + '0.weight' not in source_state_dict:
 		return source_state_dict
-	num_heads = target_state_dict[new + '__batch_size'][0]
+	num_heads = target_state_dict[new + '0.weight'].shape[0]
 	if num_heads != 1:
 		raise ValueError(f'checkpoint has a single dynamics model, but ens_size={num_heads}; load it with ens_size=1')
 	state_dict = {(new + k[len(old):] if k.startswith(old) else k): (v.unsqueeze(0) if k.startswith(old) else v)
 		for k, v in source_state_dict.items()}
-	for key in ('__batch_size', '__device'):
-		state_dict[new + key] = target_state_dict[new + key]
+	# non-weight entries of the ensemble (TensorDict metadata); which ones exist depends on the tensordict version
+	for k, v in target_state_dict.items():
+		if k.startswith(old) and k not in state_dict:
+			state_dict[k] = v
 	return state_dict
 
 

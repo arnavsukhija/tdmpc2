@@ -1,6 +1,7 @@
 import pytest
 import torch
 
+from common.layers import _dynamics_to_ensemble
 from helpers import ACT, make_agent, make_cfg
 
 
@@ -52,3 +53,11 @@ def test_single_model_into_ensemble_raises():
 	ckpt = stock_state_dict(make_agent(make_cfg(ens_size=1)).model)
 	with pytest.raises(ValueError, match='ens_size=5'):
 		make_agent(make_cfg(ens_size=5)).load({'model': ckpt})
+
+
+def test_ensemble_checkpoint_of_newer_tensordict_is_not_converted():
+	# newer torch/tensordict versions save extra _dynamics.module.* keys and no TensorDict metadata
+	state = make_agent(make_cfg(ens_size=5)).model.state_dict()
+	ckpt = {k: v for k, v in state.items() if '__' not in k}
+	ckpt['_dynamics.module.0.weight'] = torch.empty(0)
+	assert _dynamics_to_ensemble(ckpt, ckpt) is ckpt

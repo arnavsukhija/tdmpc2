@@ -1,9 +1,10 @@
 """
-Diagnostic: does sigma fall as a region of state space gets visited? Cartpole with state obs only.
+Diagnostic: how much of state space is visited, and does sigma fall as a region gets visited? Cartpole only.
 
-Bins are over (cart position, pole angle), both read from the observation, which for dm_control cartpole is
-the simulator state [x, cos(theta), sin(theta), x_dot, theta_dot]. A bin's visit count is the number of
-transitions so far that started in it.
+Bins are over (cart position, pole angle), both read from the simulator state
+[x, cos(theta), sin(theta), x_dot, theta_dot], which is also the observation when obs=state. A bin's visit
+count is the number of transitions so far that started in it. With obs=rgb only the visits are measured: sigma
+would need the images of the logged and the never-visited states.
 Keeps its own transition log and random generator, so it never touches the replay buffer or training RNG.
 """
 import numpy as np
@@ -16,9 +17,15 @@ BUCKETS = (('0', 0, 0), ('1-9', 1, 9), ('10-99', 10, 99), ('100-999', 100, 999),
 		   ('1k-10k', 1000, 9999), ('10k+', 10000, np.inf))
 
 
+def cartpole_state(env):
+	"""The simulator state [5], equal to the observation when obs=state."""
+	physics = env.unwrapped.physics
+	return torch.from_numpy(np.concatenate([physics.bounded_position(), physics.velocity()]).astype(np.float32))
+
+
 class Coverage:
 	def __init__(self, cfg, num_replay=4096, probes_per_bin=10):
-		assert cfg.task.startswith('cartpole-') and cfg.obs == 'state', 'coverage_every needs a cartpole task with obs=state'
+		assert cfg.task.startswith('cartpole-'), 'coverage_every needs a cartpole task'
 		self.cfg = cfg
 		self.bins = cfg.coverage_bins
 		self.num_replay = num_replay
@@ -40,7 +47,7 @@ class Coverage:
 		return i*self.bins + j
 
 	def add(self, obs, action):
-		"""Record the transition that starts in `obs` with `action`."""
+		"""Record the transition that starts in simulator state `obs` with `action`."""
 		n = self.size
 		self.obs[n] = obs.numpy()
 		self.action[n] = action.numpy()
@@ -79,11 +86,11 @@ class Coverage:
 
 	def metrics(self, agent):
 		"""
-		coverage: share of bins visited. For ens_size > 1 also sigma0 and, per visit-count bucket, the median
+		coverage: share of bins visited. For ens_size > 1 and obs=state also sigma0 and, per visit-count bucket, the median
 		sigma of logged transitions (replay_sigma) and of the probe states (probe_sigma).
 		"""
 		out = {'coverage': float((self.counts > 0).mean())}
-		if self.cfg.ens_size > 1:
+		if self.cfg.ens_size > 1 and self.cfg.obs == 'state':
 			out['sigma0'] = agent.sigma0.item()
 			idx = self.replay_sample()
 			probe_obs, probe_action, probe_bin = self.probe_states()
