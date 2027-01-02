@@ -111,6 +111,7 @@ class Logger:
 		self._model_dir = make_dir(self._log_dir / "models")
 		self._save_csv = cfg.save_csv
 		self._save_agent = cfg.save_agent
+		self._save_keep_until = cfg.get('save_keep_until', 0)
 		self._group = cfg_to_group(cfg)
 		self._seed = cfg.seed
 		self._eval = []
@@ -167,7 +168,8 @@ class Logger:
 
 	def save_checkpoint(self, agent, step):
 		"""
-		Save model weights to models/ckpt_<step>.pt and delete the previous checkpoint.
+		Save model weights to models/ckpt_<step>.pt and delete the previous checkpoint, except those up to step
+		save_keep_until.
 		Written to a temporary file first, so a job killed mid-write leaves the old one intact.
 		Never raises: a failed checkpoint must not end the run.
 		"""
@@ -179,7 +181,7 @@ class Logger:
 			fp = self._model_dir / f'ckpt_{int(step)}.pt'
 			os.replace(tmp, fp)
 			for old in self._model_dir.glob('ckpt_*.pt'):
-				if old != fp:
+				if old != fp and int(old.stem.split('_')[1]) > self._save_keep_until:
 					old.unlink()
 		except Exception as e:
 			print(colored(f"Failed to save checkpoint: {e}", "red"))
